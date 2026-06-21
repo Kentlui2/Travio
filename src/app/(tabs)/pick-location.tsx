@@ -3,10 +3,13 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native'
 import Mapbox, { Camera, MapView } from '@rnmapbox/maps'
 import { useRouter } from 'expo-router'
 import * as Location from 'expo-location'
-import { colors, fonts } from '@/constants/theme'
+import { useTheme } from '@/lib/theme-context'
+import { fonts } from '@/constants/theme'
+import { X, MapPin } from 'lucide-react-native'
 
 export default function PickLocation() {
     const router = useRouter()
+    const { theme, isDark } = useTheme()
     const cameraRef = useRef<Camera>(null)
     const [center, setCenter] = useState<{ latitude: number; longitude: number } | null>(null)
     const [placeName, setPlaceName] = useState('Move the map to pick a spot')
@@ -32,6 +35,7 @@ export default function PickLocation() {
         }
         setLoading(false)
     }
+
     const handleConfirm = () => {
         if (!center) return
         router.replace({
@@ -45,38 +49,44 @@ export default function PickLocation() {
     }
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
             <MapView
                 style={styles.map}
-                styleURL={Mapbox.StyleURL.Dark}
+                styleURL={isDark ? Mapbox.StyleURL.Dark : Mapbox.StyleURL.Light}
                 onRegionIsChanging={handleRegionChange}
                 onRegionDidChange={handleRegionDidChange}
             >
                 <Camera ref={cameraRef} zoomLevel={14} />
             </MapView>
 
-            {/* Fixed center crosshair */}
             <View style={styles.crosshairWrapper} pointerEvents="none">
-                <View style={styles.crosshairPin}>
-                    <Text style={styles.crosshairEmoji}>📍</Text>
+                <View style={[styles.crosshairPin, { backgroundColor: theme.primary }]}>
+                    <MapPin size={20} color="#FFFFFF" />
                 </View>
-                <View style={styles.crosshairDot} />
+                <View style={[styles.crosshairDot, { backgroundColor: theme.textPrimary }]} />
             </View>
 
-            {/* Top bar */}
             <View style={styles.topBar}>
-                <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-                    <Text style={styles.backText}>✕</Text>
+                <TouchableOpacity
+                    onPress={() => router.back()}
+                    style={[styles.backBtn, { backgroundColor: theme.background, borderColor: theme.surfaceBorder }]}
+                >
+                    <X size={18} color={theme.textPrimary} />
                 </TouchableOpacity>
-                <Text style={styles.topBarTitle}>Choose a location</Text>
+                <Text style={[styles.topBarTitle, {
+                    color: theme.textPrimary,
+                    backgroundColor: theme.background,
+                    borderColor: theme.surfaceBorder,
+                }]}>
+                    Choose a location
+                </Text>
             </View>
 
-            {/* Bottom confirm card */}
-            <View style={styles.bottomCard}>
-                <Text style={styles.placeLabel}>
+            <View style={[styles.bottomCard, { backgroundColor: theme.background, borderColor: theme.surfaceBorder }]}>
+                <Text style={[styles.placeLabel, { color: theme.textPrimary }]}>
                     {loading ? 'Finding place name...' : placeName}
                 </Text>
-                <TouchableOpacity style={styles.confirmBtn} onPress={handleConfirm}>
+                <TouchableOpacity style={[styles.confirmBtn, { backgroundColor: theme.primary }]} onPress={handleConfirm}>
                     <Text style={styles.confirmText}>Use this location</Text>
                 </TouchableOpacity>
             </View>
@@ -85,55 +95,37 @@ export default function PickLocation() {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background },
+    container: { flex: 1 },
     map: { flex: 1 },
     crosshairWrapper: {
-        position: 'absolute',
-        top: '50%',
-        left: '50%',
-        marginLeft: -22,
-        marginTop: -50,
-        alignItems: 'center',
+        position: 'absolute', top: '50%', left: '50%',
+        marginLeft: -22, marginTop: -50, alignItems: 'center',
     },
     crosshairPin: {
-        width: 44, height: 44, borderRadius: 10,
-        backgroundColor: colors.visited,
+        width: 44, height: 44, borderRadius: 12,
         alignItems: 'center', justifyContent: 'center',
-        borderWidth: 2, borderColor: colors.white,
         shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 4, elevation: 8,
     },
-    crosshairEmoji: { fontSize: 20 },
-    crosshairDot: {
-        width: 6, height: 6, borderRadius: 3,
-        backgroundColor: colors.white, marginTop: 4,
-    },
+    crosshairDot: { width: 6, height: 6, borderRadius: 3, marginTop: 4 },
     topBar: {
         position: 'absolute', top: 56, left: 16, right: 16,
         flexDirection: 'row', alignItems: 'center', gap: 12,
     },
     backBtn: {
-        width: 36, height: 36, borderRadius: 18,
-        backgroundColor: colors.background, borderWidth: 1, borderColor: colors.surfaceBorder,
+        width: 36, height: 36, borderRadius: 18, borderWidth: 1,
         alignItems: 'center', justifyContent: 'center',
     },
-    backText: { color: colors.textPrimary, fontSize: 16 },
     topBarTitle: {
-        color: colors.textPrimary, fontFamily: fonts.bodySemiBold, fontSize: 15,
-        backgroundColor: colors.background, paddingHorizontal: 14, paddingVertical: 10,
-        borderRadius: 12, borderWidth: 1, borderColor: colors.surfaceBorder,
+        fontFamily: fonts.bodySemiBold, fontSize: 15,
+        paddingHorizontal: 14, paddingVertical: 10,
+        borderRadius: 12, borderWidth: 1,
     },
     bottomCard: {
         position: 'absolute', bottom: 28, left: 16, right: 16,
-        backgroundColor: colors.background, borderRadius: 16,
-        padding: 16, borderWidth: 1, borderColor: colors.surfaceBorder,
+        borderRadius: 16, padding: 16, borderWidth: 1,
         shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 10, elevation: 8,
     },
-    placeLabel: {
-        color: colors.textPrimary, fontFamily: fonts.body, fontSize: 14, marginBottom: 12,
-    },
-    confirmBtn: {
-        backgroundColor: colors.visited, borderRadius: 12,
-        paddingVertical: 14, alignItems: 'center',
-    },
-    confirmText: { color: colors.white, fontFamily: fonts.bodySemiBold, fontSize: 14 },
+    placeLabel: { fontFamily: fonts.body, fontSize: 14, marginBottom: 12 },
+    confirmBtn: { borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+    confirmText: { color: '#FFFFFF', fontFamily: fonts.bodySemiBold, fontSize: 14 },
 })

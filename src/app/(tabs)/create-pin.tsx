@@ -1,59 +1,89 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
     View, Text, TouchableOpacity, Image,
     StyleSheet, ActivityIndicator, ScrollView,
-    TextInput, Alert
+    TextInput, Alert, Modal, Dimensions
 } from 'react-native'
-import { useRouter, useLocalSearchParams } from 'expo-router'
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router'
 import * as ImagePicker from 'expo-image-picker'
 import { supabase } from '@/lib/supabase'
 import { getCurrentLocationAndPlace, uploadPinPhoto, createPin } from '@/lib/pins'
-import { colors, fonts } from '@/constants/theme'
+import { useTheme } from '@/lib/theme-context'
+import { fonts } from '@/constants/theme'
+import {
+    Camera as CameraIcon, ImageIcon, MapPin, Star,
+    Globe, Lock, X, ChevronLeft, Check
+} from 'lucide-react-native'
+
+const { height: SCREEN_HEIGHT } = Dimensions.get('window')
+
+const STEPS = ['photo', 'location', 'details', 'confirm'] as const
+type Step = typeof STEPS[number]
+
+const INITIAL_STATE = {
+    photoUri: null as string | null,
+    placeName: '',
+    caption: '',
+    rating: 0,
+    isPublic: false,
+    coords: null as { latitude: number; longitude: number } | null,
+}
 
 export default function CreatePin() {
     const router = useRouter()
+    const { theme } = useTheme()
     const params = useLocalSearchParams<{ latitude?: string; longitude?: string; placeName?: string }>()
 
-    const [photoUri, setPhotoUri] = useState<string | null>(null)
-    const [placeName, setPlaceName] = useState('')
-    const [caption, setCaption] = useState('')
-    const [rating, setRating] = useState(0)
-    const [isPublic, setIsPublic] = useState(false)
+    const [step, setStep] = useState<Step>('photo')
+    const [form, setForm] = useState(INITIAL_STATE)
     const [loading, setLoading] = useState(false)
     const [locating, setLocating] = useState(false)
-    const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null)
 
-    // If returning from the location picker, use those params instead of GPS
+    // Reset form every time this screen is freshly focused after a save
+    useFocusEffect(
+        useCallback(() => {
+            return () => {
+                // cleanup happens on blur — nothing needed here
+            }
+        }, [])
+    )
+
     useEffect(() => {
         if (params.latitude && params.longitude) {
-            setCoords({
-                latitude: parseFloat(params.latitude),
-                longitude: parseFloat(params.longitude),
-            })
-            setPlaceName(params.placeName || '')
+            setForm((prev) => ({
+                ...prev,
+                coords: {
+                    latitude: parseFloat(params.latitude!),
+                    longitude: parseFloat(params.longitude!),
+                },
+                placeName: params.placeName || prev.placeName,
+            }))
         }
     }, [params.latitude, params.longitude])
 
-    const pickPhoto = async () => {
-        const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
-            quality: 0.7,
-        })
+    const resetForm = () => {
+        setForm(INITIAL_STATE)
+        setStep('photo')
+    }
 
+    const handleClose = () => {
+        resetForm()
+        router.back()
+    }
+
+    const pickPhoto = async () => {
+        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 })
         if (!result.canceled) {
-            setPhotoUri(result.assets[0].uri)
-            if (!coords) detectLocation()
+            setForm((prev) => ({ ...prev, photoUri: result.assets[0].uri }))
+            if (!form.coords) detectLocation()
         }
     }
 
     const takePhoto = async () => {
-        const result = await ImagePicker.launchCameraAsync({
-            quality: 0.7,
-        })
-
+        const result = await ImagePicker.launchCameraAsync({ quality: 0.7 })
         if (!result.canceled) {
-            setPhotoUri(result.assets[0].uri)
-            if (!coords) detectLocation()
+            setForm((prev) => ({ ...prev, photoUri: result.assets[0].uri }))
+            if (!form.coords) detectLocation()
         }
     }
 
@@ -61,44 +91,58 @@ export default function CreatePin() {
         setLocating(true)
         try {
             const { latitude, longitude, placeName } = await getCurrentLocationAndPlace()
-            setCoords({ latitude, longitude })
-            setPlaceName(placeName)
-        } catch (err) {
+            setForm((prev) => ({ ...prev, coords: { latitude, longitude }, placeName }))
+        } catch {
             Alert.alert('Location error', 'Could not detect your location.')
         }
         setLocating(false)
     }
 
-    const handleSave = async () => {
-        if (!photoUri) {
+    const goNext = () => {
+        if (step === 'photo' && !form.photoUri) {
             Alert.alert('Photo required', 'Please add a photo first.')
             return
         }
-        if (!coords) {
+        if (step === 'location' && !form.coords) {
             Alert.alert('Location missing', 'Please wait for location to be detected.')
             return
         }
+        const currentIndex = STEPS.indexOf(step)
+        setStep(STEPS[currentIndex + 1])
+    }
+
+    const goBack = () => {
+        const currentIndex = STEPS.indexOf(step)
+        if (currentIndex === 0) {
+            handleClose()
+        } else {
+            setStep(STEPS[currentIndex - 1])
+        }
+    }
+
+    const handleSave = async () => {
+        if (!form.photoUri || !form.coords) return
 
         setLoading(true)
         try {
             const { data: { user } } = await supabase.auth.getUser()
             if (!user) throw new Error('Not logged in')
 
-            const photoUrl = await uploadPinPhoto(photoUri, user.id)
+            const photoUrl = await uploadPinPhoto(form.photoUri, user.id)
 
             await createPin({
                 userId: user.id,
-                latitude: coords.latitude,
-                longitude: coords.longitude,
-                placeName,
+                latitude: form.coords.latitude,
+                longitude: form.coords.longitude,
+                placeName: form.placeName,
                 photoUrl,
-                caption: caption || undefined,
-                rating: rating || undefined,
+                caption: form.caption || undefined,
+                rating: form.rating || undefined,
                 isWishlist: false,
-                isPublic,
+                isPublic: form.isPublic,
             })
 
-            Alert.alert('Pin saved!', 'Your memory has been added to the map.')
+            resetForm()
             router.replace('/(tabs)')
         } catch (err: any) {
             Alert.alert('Error', err.message)
@@ -107,136 +151,305 @@ export default function CreatePin() {
     }
 
     return (
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-            <Text style={styles.title}>Mark My Visit</Text>
+        <Modal
+            visible
+            animationType="slide"
+            presentationStyle="pageSheet"
+            onRequestClose={handleClose}
+        >
+            <View style={[styles.container, { backgroundColor: theme.background }]}>
+                {/* Header with step indicator */}
+                <View style={styles.header}>
+                    <TouchableOpacity onPress={goBack} style={styles.headerBtn}>
+                        {step === 'photo'
+                            ? <X size={20} color={theme.textPrimary} />
+                            : <ChevronLeft size={20} color={theme.textPrimary} />
+                        }
+                    </TouchableOpacity>
 
-            {photoUri ? (
-                <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+                    <View style={styles.stepDots}>
+                        {STEPS.map((s) => (
+                            <View
+                                key={s}
+                                style={[
+                                    styles.dot,
+                                    { backgroundColor: s === step ? theme.primary : theme.surfaceBorder },
+                                ]}
+                            />
+                        ))}
+                    </View>
+
+                    <View style={styles.headerBtn} />
+                </View>
+
+                <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+                    {step === 'photo' && (
+                        <PhotoStep form={form} theme={theme} onTakePhoto={takePhoto} onPickPhoto={pickPhoto} />
+                    )}
+                    {step === 'location' && (
+                        <LocationStep
+                            form={form}
+                            theme={theme}
+                            locating={locating}
+                            onChangePlaceName={(name) => setForm((prev) => ({ ...prev, placeName: name }))}
+                            onPickDifferent={() => router.push('/(tabs)/pick-location')}
+                        />
+                    )}
+                    {step === 'details' && (
+                        <DetailsStep
+                            form={form}
+                            theme={theme}
+                            onCaptionChange={(caption) => setForm((prev) => ({ ...prev, caption }))}
+                            onRatingChange={(rating) => setForm((prev) => ({ ...prev, rating }))}
+                            onTogglePublic={() => setForm((prev) => ({ ...prev, isPublic: !prev.isPublic }))}
+                        />
+                    )}
+                    {step === 'confirm' && (
+                        <ConfirmStep form={form} theme={theme} />
+                    )}
+                </ScrollView>
+
+                {/* Footer action */}
+                <View style={[styles.footer, { borderTopColor: theme.surfaceBorder }]}>
+                    {step === 'confirm' ? (
+                        <TouchableOpacity
+                            style={[styles.primaryBtn, { backgroundColor: theme.primary }, loading && { opacity: 0.6 }]}
+                            onPress={handleSave}
+                            disabled={loading}
+                        >
+                            {loading
+                                ? <ActivityIndicator color="#FFFFFF" />
+                                : (
+                                    <>
+                                        <Check size={18} color="#FFFFFF" />
+                                        <Text style={styles.primaryBtnText}>Save Pin</Text>
+                                    </>
+                                )
+                            }
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity
+                            style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                            onPress={goNext}
+                        >
+                            <Text style={styles.primaryBtnText}>Continue</Text>
+                        </TouchableOpacity>
+                    )}
+                </View>
+            </View>
+        </Modal>
+    )
+}
+
+// ---- Step components ----
+
+function PhotoStep({ form, theme, onTakePhoto, onPickPhoto }: any) {
+    return (
+        <View>
+            <Text style={[styles.stepTitle, { color: theme.textPrimary, fontFamily: fonts.display }]}>
+                Add a photo
+            </Text>
+            <Text style={[styles.stepSubtitle, { color: theme.textSecondary }]}>
+                This is the memory that'll show up on your map
+            </Text>
+
+            {form.photoUri ? (
+                <Image source={{ uri: form.photoUri }} style={styles.photoPreview} />
             ) : (
                 <View style={styles.photoButtons}>
-                    <TouchableOpacity style={styles.photoBtn} onPress={takePhoto}>
-                        <Text style={styles.photoBtnText}>📷 Take Photo</Text>
+                    <TouchableOpacity
+                        style={[styles.photoBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                        onPress={onTakePhoto}
+                    >
+                        <CameraIcon size={26} color={theme.textPrimary} />
+                        <Text style={[styles.photoBtnText, { color: theme.textPrimary }]}>Take Photo</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.photoBtn} onPress={pickPhoto}>
-                        <Text style={styles.photoBtnText}>🖼️ Choose Photo</Text>
+                    <TouchableOpacity
+                        style={[styles.photoBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                        onPress={onPickPhoto}
+                    >
+                        <ImageIcon size={26} color={theme.textPrimary} />
+                        <Text style={[styles.photoBtnText, { color: theme.textPrimary }]}>Choose Photo</Text>
                     </TouchableOpacity>
                 </View>
             )}
 
-            {locating && (
+            {form.photoUri && (
+                <TouchableOpacity onPress={onPickPhoto} style={{ marginTop: 14, alignSelf: 'center' }}>
+                    <Text style={{ color: theme.primary, fontFamily: fonts.body, fontSize: 13 }}>Change photo</Text>
+                </TouchableOpacity>
+            )}
+        </View>
+    )
+}
+
+function LocationStep({ form, theme, locating, onChangePlaceName, onPickDifferent }: any) {
+    return (
+        <View>
+            <Text style={[styles.stepTitle, { color: theme.textPrimary, fontFamily: fonts.display }]}>
+                Confirm location
+            </Text>
+            <Text style={[styles.stepSubtitle, { color: theme.textSecondary }]}>
+                Where was this memory made?
+            </Text>
+
+            {locating ? (
                 <View style={styles.locatingRow}>
-                    <ActivityIndicator color={colors.visited} size="small" />
-                    <Text style={styles.locatingText}>Detecting location...</Text>
+                    <ActivityIndicator color={theme.primary} size="small" />
+                    <Text style={[styles.locatingText, { color: theme.textSecondary }]}>Detecting location...</Text>
                 </View>
-            )}
-
-            {placeName && !locating && (
-                <View style={styles.placeRow}>
-                    <Text style={styles.placeIcon}>📍</Text>
+            ) : (
+                <View style={[styles.placeRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+                    <MapPin size={16} color={theme.primary} />
                     <TextInput
-                        style={styles.placeInput}
-                        value={placeName}
-                        onChangeText={setPlaceName}
+                        style={[styles.placeInput, { color: theme.textPrimary }]}
+                        value={form.placeName}
+                        onChangeText={onChangePlaceName}
                     />
                 </View>
             )}
 
-            {coords && (
-                <TouchableOpacity
-                    style={styles.changeLocationBtn}
-                    onPress={() => router.push('/(tabs)/pick-location')}
-                >
-                    <Text style={styles.changeLocationText}>Not here? Choose a different location</Text>
-                </TouchableOpacity>
-            )}
+            <TouchableOpacity style={styles.changeLocationBtn} onPress={onPickDifferent}>
+                <Text style={{ color: theme.primary, fontFamily: fonts.body, fontSize: 13 }}>
+                    Not here? Choose a different location
+                </Text>
+            </TouchableOpacity>
+        </View>
+    )
+}
+
+function DetailsStep({ form, theme, onCaptionChange, onRatingChange, onTogglePublic }: any) {
+    return (
+        <View>
+            <Text style={[styles.stepTitle, { color: theme.textPrimary, fontFamily: fonts.display }]}>
+                Add details
+            </Text>
+            <Text style={[styles.stepSubtitle, { color: theme.textSecondary }]}>
+                Optional — make it personal
+            </Text>
 
             <TextInput
-                style={styles.captionInput}
-                placeholder="Add a caption (optional)"
-                placeholderTextColor={colors.textSecondary}
-                value={caption}
-                onChangeText={setCaption}
+                style={[styles.captionInput, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                placeholder="Add a caption..."
+                placeholderTextColor={theme.textSecondary}
+                value={form.caption}
+                onChangeText={onCaptionChange}
                 multiline
             />
 
+            <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Rating</Text>
             <View style={styles.ratingRow}>
                 {[1, 2, 3, 4, 5].map((star) => (
-                    <TouchableOpacity key={star} onPress={() => setRating(star)}>
-                        <Text style={styles.star}>{star <= rating ? '⭐' : '☆'}</Text>
+                    <TouchableOpacity key={star} onPress={() => onRatingChange(star)}>
+                        <Star size={28} color={theme.primary} fill={star <= form.rating ? theme.primary : 'transparent'} />
                     </TouchableOpacity>
                 ))}
             </View>
 
             <TouchableOpacity
-                style={styles.publicToggle}
-                onPress={() => setIsPublic(!isPublic)}
+                style={[styles.publicToggle, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                onPress={onTogglePublic}
             >
-                <Text style={styles.publicText}>
-                    {isPublic ? '🌍 Public — visible in Explore' : '🔒 Private — only you can see this'}
+                {form.isPublic ? <Globe size={16} color={theme.success} /> : <Lock size={16} color={theme.textSecondary} />}
+                <Text style={[styles.publicText, { color: theme.textPrimary }]}>
+                    {form.isPublic ? 'Public — visible in Explore' : 'Private — only you can see this'}
                 </Text>
             </TouchableOpacity>
+        </View>
+    )
+}
 
-            <TouchableOpacity
-                style={[styles.saveBtn, loading && { opacity: 0.6 }]}
-                onPress={handleSave}
-                disabled={loading}
-            >
-                {loading
-                    ? <ActivityIndicator color={colors.white} />
-                    : <Text style={styles.saveBtnText}>Save Pin</Text>
-                }
-            </TouchableOpacity>
+function ConfirmStep({ form, theme }: any) {
+    return (
+        <View>
+            <Text style={[styles.stepTitle, { color: theme.textPrimary, fontFamily: fonts.display }]}>
+                Review
+            </Text>
+            <Text style={[styles.stepSubtitle, { color: theme.textSecondary }]}>
+                Looks good? Save it to your map
+            </Text>
 
-            <TouchableOpacity style={styles.cancelBtn} onPress={() => router.back()}>
-                <Text style={styles.cancelText}>Cancel</Text>
-            </TouchableOpacity>
-        </ScrollView>
+            {form.photoUri && <Image source={{ uri: form.photoUri }} style={styles.confirmPhoto} />}
+
+            <Text style={[styles.confirmPlace, { color: theme.textPrimary, fontFamily: fonts.display }]}>
+                {form.placeName}
+            </Text>
+
+            {form.rating > 0 && (
+                <View style={styles.ratingRow}>
+                    {[1, 2, 3, 4, 5].map((i) => (
+                        <Star key={i} size={16} color={theme.primary} fill={i <= form.rating ? theme.primary : 'transparent'} />
+                    ))}
+                </View>
+            )}
+
+            {form.caption && (
+                <Text style={[styles.confirmCaption, { color: theme.textPrimary }]}>{form.caption}</Text>
+            )}
+
+            <View style={styles.confirmVisibility}>
+                {form.isPublic ? <Globe size={14} color={theme.success} /> : <Lock size={14} color={theme.textSecondary} />}
+                <Text style={[styles.confirmVisibilityText, { color: theme.textSecondary }]}>
+                    {form.isPublic ? 'Public' : 'Private'}
+                </Text>
+            </View>
+        </View>
     )
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.background },
-    content: { padding: 20, paddingTop: 60 },
-    title: { color: colors.textPrimary, fontFamily: fonts.display, fontSize: 26, marginBottom: 20 },
-    photoButtons: { flexDirection: 'row', gap: 12, marginBottom: 20 },
+    container: { flex: 1 },
+    header: {
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+        paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8,
+    },
+    headerBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+    stepDots: { flexDirection: 'row', gap: 6 },
+    dot: { width: 7, height: 7, borderRadius: 4 },
+
+    content: { padding: 20, paddingBottom: 40 },
+    stepTitle: { fontSize: 24, marginBottom: 4 },
+    stepSubtitle: { fontFamily: fonts.body, fontSize: 13, marginBottom: 24 },
+
+    photoButtons: { flexDirection: 'row', gap: 12 },
     photoBtn: {
-        flex: 1, backgroundColor: colors.surface,
-        borderRadius: 12, paddingVertical: 24, alignItems: 'center',
-        borderWidth: 1, borderColor: colors.surfaceBorder,
+        flex: 1, gap: 10, borderRadius: 16, paddingVertical: 32,
+        alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     },
-    photoBtnText: { color: colors.textPrimary, fontFamily: fonts.body, fontSize: 13 },
-    photoPreview: { width: '100%', height: 220, borderRadius: 12, marginBottom: 20 },
-    locatingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
-    locatingText: { color: colors.textSecondary, fontFamily: fonts.body, fontSize: 12 },
+    photoBtnText: { fontFamily: fonts.body, fontSize: 13 },
+    photoPreview: { width: '100%', height: 280, borderRadius: 16 },
+
+    locatingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+    locatingText: { fontFamily: fonts.body, fontSize: 13 },
     placeRow: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-        backgroundColor: colors.surface, borderRadius: 12,
-        paddingHorizontal: 14, paddingVertical: 10, marginBottom: 10,
-        borderWidth: 1, borderColor: colors.surfaceBorder,
+        flexDirection: 'row', alignItems: 'center', gap: 10,
+        borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, borderWidth: 1,
     },
-    placeIcon: { fontSize: 16 },
-    placeInput: { color: colors.textPrimary, fontFamily: fonts.body, fontSize: 14, flex: 1 },
-    changeLocationBtn: { marginBottom: 16 },
-    changeLocationText: { color: colors.visited, fontFamily: fonts.body, fontSize: 12 },
+    placeInput: { fontFamily: fonts.body, fontSize: 15, flex: 1 },
+    changeLocationBtn: { marginTop: 16, alignSelf: 'center' },
+
     captionInput: {
-        backgroundColor: colors.surface, color: colors.textPrimary, fontFamily: fonts.body,
-        borderRadius: 12, padding: 14, fontSize: 14, minHeight: 70,
-        marginBottom: 16, textAlignVertical: 'top',
-        borderWidth: 1, borderColor: colors.surfaceBorder,
+        borderRadius: 14, padding: 16, fontFamily: fonts.body, fontSize: 14,
+        minHeight: 90, marginBottom: 24, textAlignVertical: 'top', borderWidth: 1,
     },
-    ratingRow: { flexDirection: 'row', gap: 6, marginBottom: 16 },
-    star: { fontSize: 26 },
+    fieldLabel: { fontFamily: fonts.bodyMedium, fontSize: 12, marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 },
+    ratingRow: { flexDirection: 'row', gap: 8, marginBottom: 24 },
     publicToggle: {
-        backgroundColor: colors.surface, borderRadius: 12,
-        padding: 14, alignItems: 'center', marginBottom: 20,
-        borderWidth: 1, borderColor: colors.surfaceBorder,
+        flexDirection: 'row', gap: 10, borderRadius: 14, padding: 16,
+        alignItems: 'center', borderWidth: 1,
     },
-    publicText: { color: colors.textPrimary, fontFamily: fonts.body, fontSize: 13 },
-    saveBtn: {
-        backgroundColor: colors.visited, borderRadius: 12,
-        paddingVertical: 16, alignItems: 'center', marginBottom: 12,
+    publicText: { fontFamily: fonts.body, fontSize: 14 },
+
+    confirmPhoto: { width: '100%', height: 240, borderRadius: 16, marginBottom: 16 },
+    confirmPlace: { fontSize: 22, marginBottom: 8 },
+    confirmCaption: { fontFamily: fonts.displayMedium, fontStyle: 'italic', fontSize: 15, marginTop: 12, lineHeight: 22 },
+    confirmVisibility: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16 },
+    confirmVisibilityText: { fontFamily: fonts.body, fontSize: 12 },
+
+    footer: { padding: 20, borderTopWidth: 1 },
+    primaryBtn: {
+        flexDirection: 'row', gap: 8, borderRadius: 14, paddingVertical: 16,
+        alignItems: 'center', justifyContent: 'center',
     },
-    saveBtnText: { color: colors.white, fontFamily: fonts.bodySemiBold, fontSize: 14 },
-    cancelBtn: { alignItems: 'center', paddingVertical: 8 },
-    cancelText: { color: colors.textSecondary, fontFamily: fonts.body, fontSize: 13 },
+    primaryBtnText: { color: '#FFFFFF', fontFamily: fonts.bodySemiBold, fontSize: 15 },
 })

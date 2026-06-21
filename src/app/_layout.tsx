@@ -8,6 +8,7 @@ import { initMapbox } from '@/lib/mapbox'
 import { useFonts } from 'expo-font'
 import { Fraunces_600SemiBold, Fraunces_500Medium } from '@expo-google-fonts/fraunces'
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter'
+import { ThemeProvider } from '@/lib/theme-context'
 
 initMapbox()
 
@@ -50,7 +51,7 @@ export default function RootLayout() {
         return (
             <GestureHandlerRootView style={{ flex: 1 }}>
                 <View style={styles.loading}>
-                    <ActivityIndicator color="#E8743B" />
+                    <ActivityIndicator color="#5B5FEF" />
                 </View>
             </GestureHandlerRootView>
         )
@@ -58,7 +59,9 @@ export default function RootLayout() {
 
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
-            <Slot />
+            <ThemeProvider>
+                <Slot />
+            </ThemeProvider>
         </GestureHandlerRootView>
     )
 }
@@ -68,6 +71,6 @@ const styles = StyleSheet.create({
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#16191F',
+        backgroundColor: '#0E0E14',
     }
 })

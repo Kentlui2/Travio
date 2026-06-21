@@ -2,6 +2,9 @@ import { forwardRef, useMemo } from 'react'
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native'
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet'
 import { sharePin } from '@/lib/pins'
+import { useTheme } from '@/lib/theme-context'
+import { fonts } from '@/constants/theme'
+import { Pencil, Share2, Star } from 'lucide-react-native'
 
 type Pin = {
     id: string
@@ -18,17 +21,16 @@ type Props = {
 }
 
 const PinDetailSheet = forwardRef<BottomSheet, Props>(({ pin, onClose }, ref) => {
-    const snapPoints = useMemo(() => ['50%', '85%'], [])
+    const { theme, isDark } = useTheme()
+    const snapPoints = useMemo(() => ['55%', '88%'], [])
 
-    if (!pin) return null
-
-    const photo = pin.pin_photos?.[0]
-    const date = new Date(pin.visited_at).toLocaleDateString('en-US', {
+    const photo = pin?.pin_photos?.[0]
+    const date = pin ? new Date(pin.visited_at).toLocaleDateString('en-US', {
         year: 'numeric', month: 'long', day: 'numeric'
-    })
+    }) : ''
 
     const handleShare = async () => {
-        if (!photo) return
+        if (!photo || !pin) return
         try {
             await sharePin(photo.photo_url, pin.place_name, photo.caption || undefined)
         } catch (err) {
@@ -43,44 +45,52 @@ const PinDetailSheet = forwardRef<BottomSheet, Props>(({ pin, onClose }, ref) =>
             snapPoints={snapPoints}
             enablePanDownToClose
             onClose={onClose}
-            backgroundStyle={styles.sheetBg}
-            handleIndicatorStyle={styles.handle}
+            backgroundStyle={{ backgroundColor: theme.background }}
+            handleIndicatorStyle={{ backgroundColor: theme.surfaceBorder, width: 36 }}
         >
-            <BottomSheetView style={styles.content}>
-                {photo && (
-                    <Image source={{ uri: photo.photo_url }} style={styles.photo} />
-                )}
+            {pin && (
+                <BottomSheetView style={styles.content}>
+                    {photo && (
+                        <Image source={{ uri: photo.photo_url }} style={styles.photo} />
+                    )}
 
-                <View style={styles.badgeRow}>
-                    <View style={[styles.badge, pin.is_wishlist ? styles.badgeWishlist : styles.badgeVisited]}>
-                        <Text style={styles.badgeText}>
-                            {pin.is_wishlist ? '🗺️ Wishlist' : '✓ Visited'}
-                        </Text>
+                    <Text style={[styles.placeName, { color: theme.textPrimary }]}>{pin.place_name}</Text>
+                    <Text style={[styles.date, { color: theme.textSecondary }]}>{date}</Text>
+
+                    {pin.rating ? (
+                        <View style={styles.ratingRow}>
+                            {[1, 2, 3, 4, 5].map((i) => (
+                                <Star
+                                    key={i}
+                                    size={16}
+                                    color={theme.primary}
+                                    fill={i <= pin.rating! ? theme.primary : 'transparent'}
+                                />
+                            ))}
+                        </View>
+                    ) : null}
+
+                    {photo?.caption ? (
+                        <Text style={[styles.caption, { color: theme.textPrimary }]}>{photo.caption}</Text>
+                    ) : null}
+
+                    <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+
+                    <View style={styles.actions}>
+                        <TouchableOpacity style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+                            <Pencil size={15} color={theme.textPrimary} />
+                            <Text style={[styles.actionText, { color: theme.textPrimary }]}>Edit</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={[styles.actionBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                            onPress={handleShare}
+                        >
+                            <Share2 size={15} color={theme.textPrimary} />
+                            <Text style={[styles.actionText, { color: theme.textPrimary }]}>Share</Text>
+                        </TouchableOpacity>
                     </View>
-                </View>
-
-                <Text style={styles.placeName}>{pin.place_name}</Text>
-                <Text style={styles.date}>📅 {date}</Text>
-
-                {pin.rating ? (
-                    <Text style={styles.rating}>
-                        {'⭐'.repeat(pin.rating)}{'☆'.repeat(5 - pin.rating)}
-                    </Text>
-                ) : null}
-
-                {photo?.caption ? (
-                    <Text style={styles.caption}>{photo.caption}</Text>
-                ) : null}
-
-                <View style={styles.actions}>
-                    <TouchableOpacity style={styles.actionBtn}>
-                        <Text style={styles.actionText}>✏️ Edit</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.actionBtn} onPress={handleShare}>
-                        <Text style={styles.actionText}>📤 Share</Text>
-                    </TouchableOpacity>
-                </View>
-            </BottomSheetView>
+                </BottomSheetView>
+            )}
         </BottomSheet>
     )
 })
@@ -88,23 +98,21 @@ const PinDetailSheet = forwardRef<BottomSheet, Props>(({ pin, onClose }, ref) =>
 export default PinDetailSheet
 
 const styles = StyleSheet.create({
-    sheetBg: { backgroundColor: '#1A1A2E' },
-    handle: { backgroundColor: 'rgba(255,255,255,0.3)' },
-    content: { padding: 20, flex: 1 },
-    photo: { width: '100%', height: 200, borderRadius: 14, marginBottom: 16 },
-    badgeRow: { flexDirection: 'row', marginBottom: 10 },
-    badge: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 20 },
-    badgeVisited: { backgroundColor: '#E85D26' },
-    badgeWishlist: { backgroundColor: '#2A9D8F' },
-    badgeText: { color: 'white', fontSize: 11, fontWeight: '600' },
-    placeName: { color: 'white', fontSize: 22, fontWeight: 'bold', marginBottom: 4 },
-    date: { color: '#F4A574', fontSize: 12, marginBottom: 8 },
-    rating: { fontSize: 16, marginBottom: 12 },
-    caption: { color: 'rgba(255,255,255,0.7)', fontSize: 14, fontStyle: 'italic', lineHeight: 20, marginBottom: 20 },
+    content: { padding: 22, flex: 1 },
+    photo: { width: '100%', height: 220, borderRadius: 16, marginBottom: 18 },
+    placeName: { fontFamily: fonts.display, fontSize: 24, marginBottom: 4 },
+    date: { fontFamily: fonts.body, fontSize: 12, marginBottom: 10 },
+    ratingRow: { flexDirection: 'row', gap: 3, marginBottom: 14 },
+    caption: {
+        fontFamily: fonts.displayMedium, fontSize: 15, fontStyle: 'italic',
+        lineHeight: 22, marginBottom: 20, opacity: 0.85,
+    },
+    divider: { height: 1, marginBottom: 16 },
     actions: { flexDirection: 'row', gap: 10 },
     actionBtn: {
-        flex: 1, backgroundColor: 'rgba(255,255,255,0.08)',
-        borderRadius: 10, paddingVertical: 12, alignItems: 'center',
+        flex: 1, flexDirection: 'row', gap: 6,
+        borderRadius: 12, paddingVertical: 13,
+        alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     },
-    actionText: { color: 'white', fontSize: 13 },
+    actionText: { fontFamily: fonts.bodyMedium, fontSize: 13 },
 })

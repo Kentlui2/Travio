@@ -1,165 +1,312 @@
-import { useState, useRef } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import {
     View, Text, StyleSheet, TextInput, TouchableOpacity,
-    Image, FlatList, Dimensions, ActivityIndicator
+    Image, ScrollView, ActivityIndicator, FlatList,
+    Modal, Dimensions, Animated, PanResponder
 } from 'react-native'
-import Mapbox, { Camera, MapView, PointAnnotation } from '@rnmapbox/maps'
-import * as Location from 'expo-location'
-import { getPublicPinsNearby } from '@/lib/pins'
+import { supabase } from '@/lib/supabase'
+import { useTheme } from '@/lib/theme-context'
+import { fonts } from '@/constants/theme'
+import { BlurView } from 'expo-blur'
+import { Search, X, Share2, Bookmark, MapPin, Info, Flag } from 'lucide-react-native'
+import { sharePin } from '@/lib/pins'
 
-const { width } = Dimensions.get('window')
-const PHOTO_SIZE = width / 3
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window')
+const GRID_GAP = 4
+const TILE_SIZE = (SCREEN_WIDTH - 32 - GRID_GAP * 2) / 3
 
-type PublicPin = {
+type ExplorePin = {
     id: string
+    place_name: string
     latitude: number
     longitude: number
-    place_name: string
     pin_photos: { photo_url: string; caption: string | null }[]
-    profiles: { username: string } | null
 }
 
-export default function ExploreScreen() {
-    const [query, setQuery] = useState('')
-    const [pins, setPins] = useState<PublicPin[]>([])
-    const [loading, setLoading] = useState(false)
-    const [region, setRegion] = useState({ latitude: 14.6, longitude: 121, name: 'Philippines' })
-    const cameraRef = useRef<Camera>(null)
+const FILTERS = ['For You', 'Nearby', 'Trending']
 
-    const loadNearbyPins = async (lat: number, lon: number) => {
+export default function ExploreScreen() {
+    const { theme, isDark } = useTheme()
+    const [query, setQuery] = useState('')
+    const [pins, setPins] = useState<ExplorePin[]>([])
+    const [loading, setLoading] = useState(true)
+    const [activeFilter, setActiveFilter] = useState('For You')
+    const [placeFilters, setPlaceFilters] = useState<string[]>([])
+
+    const [viewerPin, setViewerPin] = useState<ExplorePin | null>(null)
+    const [actionPin, setActionPin] = useState<ExplorePin | null>(null)
+
+    useEffect(() => {
+        loadExplorePins()
+    }, [])
+
+    const loadExplorePins = async () => {
         setLoading(true)
         try {
-            const data = await getPublicPinsNearby(lat, lon, 20)
+            const { data, error } = await supabase
+                .from('pins')
+                .select('id, place_name, latitude, longitude, pin_photos(*)')
+                .eq('is_public', true)
+                .order('created_at', { ascending: false })
+                .limit(60)
+
+            if (error) throw error
             setPins(data || [])
+
+            const uniquePlaces = Array.from(
+                new Set((data || []).map((p) => p.place_name.split(',')[0].trim()))
+            ).slice(0, 8)
+            setPlaceFilters(uniquePlaces)
         } catch (err) {
-            console.log('Error loading public pins:', err)
+            console.log('Error loading explore pins:', err)
         }
         setLoading(false)
     }
 
-    const handleSearch = async () => {
-        if (!query.trim()) return
-        setLoading(true)
+    const filteredPins = useMemo(() => {
+        if (FILTERS.includes(activeFilter)) return pins
+        return pins.filter((p) => p.place_name.includes(activeFilter))
+    }, [pins, activeFilter])
+
+    const handleShare = async (pin: ExplorePin) => {
+        const photo = pin.pin_photos?.[0]
+        if (!photo) return
         try {
-            const results = await Location.geocodeAsync(query)
-            if (results.length > 0) {
-                const { latitude, longitude } = results[0]
-                setRegion({ latitude, longitude, name: query })
-                cameraRef.current?.setCamera({
-                    centerCoordinate: [longitude, latitude],
-                    zoomLevel: 12,
-                    animationDuration: 800,
-                })
-                loadNearbyPins(latitude, longitude)
-            }
+            await sharePin(photo.photo_url, pin.place_name, photo.caption || undefined)
         } catch (err) {
-            console.log('Search error:', err)
+            console.log('Share error:', err)
         }
-        setLoading(false)
+        setActionPin(null)
     }
 
     return (
-        <View style={styles.container}>
-            {/* Search bar */}
-            <View style={styles.searchBar}>
-                <TextInput
-                    style={styles.searchInput}
-                    placeholder="Search a place..."
-                    placeholderTextColor="rgba(255,255,255,0.3)"
-                    value={query}
-                    onChangeText={setQuery}
-                    onSubmitEditing={handleSearch}
-                    returnKeyType="search"
-                />
-                <TouchableOpacity onPress={handleSearch} style={styles.searchBtn}>
-                    <Text style={styles.searchBtnText}>🔍</Text>
-                </TouchableOpacity>
-            </View>
-
-            {/* Map */}
-            <View style={styles.mapContainer}>
-                <MapView style={styles.map} styleURL={Mapbox.StyleURL.Dark}>
-                    <Camera
-                        ref={cameraRef}
-                        zoomLevel={5}
-                        centerCoordinate={[region.longitude, region.latitude]}
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
+            {/* Search pill */}
+            <View style={styles.searchPillWrapper}>
+                <BlurView intensity={80} tint={isDark ? 'dark' : 'light'} style={styles.searchBlurFill} />
+                <View style={[styles.searchPillContent, { borderColor: theme.glassBorder }]}>
+                    <Search size={16} color={theme.textSecondary} />
+                    <TextInput
+                        style={[styles.searchInput, { color: theme.textPrimary }]}
+                        placeholder="Search a place..."
+                        placeholderTextColor={theme.textSecondary}
+                        value={query}
+                        onChangeText={setQuery}
+                        returnKeyType="search"
                     />
-                    {pins.map((pin) => (
-                        <PointAnnotation key={pin.id} id={pin.id} coordinate={[pin.longitude, pin.latitude]}>
-                            <View style={styles.exploreMarker}>
-                                <Text style={styles.exploreMarkerText}>📍</Text>
-                            </View>
-                        </PointAnnotation>
-                    ))}
-                </MapView>
+                </View>
             </View>
 
-            {/* Section title */}
-            <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>📸 Pins in {region.name}</Text>
-                {loading && <ActivityIndicator color="#E85D26" size="small" />}
-            </View>
+            {/* Filter chips */}
+            <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipsRow}
+                style={styles.chipsScroll}
+            >
+                {[...FILTERS, ...placeFilters].map((filter) => {
+                    const isActive = activeFilter === filter
+                    return (
+                        <TouchableOpacity
+                            key={filter}
+                            onPress={() => setActiveFilter(filter)}
+                            style={[
+                                styles.chip,
+                                {
+                                    backgroundColor: isActive ? theme.primary : theme.surface,
+                                    borderColor: isActive ? theme.primary : theme.surfaceBorder,
+                                },
+                            ]}
+                        >
+                            <Text style={[styles.chipText, { color: isActive ? '#FFFFFF' : theme.textPrimary }]}>
+                                {filter}
+                            </Text>
+                        </TouchableOpacity>
+                    )
+                })}
+            </ScrollView>
 
-            {/* IG-style photo grid */}
-            {pins.length === 0 && !loading ? (
+            {/* 3x3 Grid */}
+            {loading ? (
+                <ActivityIndicator color={theme.primary} style={{ marginTop: 40 }} />
+            ) : filteredPins.length === 0 ? (
                 <View style={styles.emptyState}>
-                    <Text style={styles.emptyText}>No public pins here yet.</Text>
-                    <Text style={styles.emptySubtext}>Be the first to share a memory from this spot!</Text>
+                    <Text style={[styles.emptyText, { color: theme.textPrimary }]}>No public pins yet.</Text>
+                    <Text style={[styles.emptySubtext, { color: theme.textSecondary }]}>Be the first to share a memory!</Text>
                 </View>
             ) : (
                 <FlatList
-                    data={pins}
+                    data={filteredPins}
                     keyExtractor={(item) => item.id}
                     numColumns={3}
                     contentContainerStyle={styles.grid}
-                    renderItem={({ item }) => (
-                        <TouchableOpacity style={styles.photoCell}>
-                            {item.pin_photos?.[0] ? (
-                                <Image source={{ uri: item.pin_photos[0].photo_url }} style={styles.photo} />
-                            ) : (
-                                <View style={[styles.photo, styles.photoPlaceholder]} />
-                            )}
-                        </TouchableOpacity>
-                    )}
+                    columnWrapperStyle={{ gap: GRID_GAP }}
+                    renderItem={({ item }) => {
+                        const photo = item.pin_photos?.[0]
+                        return (
+                            <TouchableOpacity
+                                style={styles.tile}
+                                onPress={() => setViewerPin(item)}
+                                onLongPress={() => setActionPin(item)}
+                                activeOpacity={0.85}
+                            >
+                                {photo ? (
+                                    <Image source={{ uri: photo.photo_url }} style={styles.tileImage} />
+                                ) : (
+                                    <View style={[styles.tileImage, { backgroundColor: theme.surface }]} />
+                                )}
+                            </TouchableOpacity>
+                        )
+                    }}
                 />
             )}
+
+            {/* Full-screen photo viewer */}
+            <PhotoViewer pin={viewerPin} onClose={() => setViewerPin(null)} />
+
+            {/* Long-press action modal */}
+            <Modal
+                visible={!!actionPin}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setActionPin(null)}
+            >
+                <TouchableOpacity
+                    style={styles.modalOverlay}
+                    activeOpacity={1}
+                    onPress={() => setActionPin(null)}
+                >
+                    <View style={[styles.actionSheet, { backgroundColor: theme.background, borderColor: theme.surfaceBorder }]}>
+                        <Text style={[styles.actionSheetTitle, { color: theme.textPrimary, fontFamily: fonts.display }]} numberOfLines={1}>
+                            {actionPin?.place_name}
+                        </Text>
+
+                        <TouchableOpacity style={styles.actionRow} onPress={() => actionPin && handleShare(actionPin)}>
+                            <Share2 size={18} color={theme.textPrimary} />
+                            <Text style={[styles.actionRowText, { color: theme.textPrimary }]}>Share</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity style={styles.actionRow} onPress={() => setActionPin(null)}>
+                            <Bookmark size={18} color={theme.textPrimary} />
+                            <Text style={[styles.actionRowText, { color: theme.textPrimary }]}>Save</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity style={styles.actionRow} onPress={() => setActionPin(null)}>
+                            <MapPin size={18} color={theme.textPrimary} />
+                            <Text style={[styles.actionRowText, { color: theme.textPrimary }]}>View on map</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            style={styles.actionRow}
+                            onPress={() => { setViewerPin(actionPin); setActionPin(null) }}
+                        >
+                            <Info size={18} color={theme.textPrimary} />
+                            <Text style={[styles.actionRowText, { color: theme.textPrimary }]}>View full details</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity style={styles.actionRow} onPress={() => setActionPin(null)}>
+                            <Flag size={18} color={theme.accent} />
+                            <Text style={[styles.actionRowText, { color: theme.accent }]}>Report</Text>
+                        </TouchableOpacity>
+                    </View>
+                </TouchableOpacity>
+            </Modal>
         </View>
     )
 }
 
+// ---- Full-screen photo viewer with swipe-down-to-close ----
+function PhotoViewer({ pin, onClose }: { pin: ExplorePin | null; onClose: () => void }) {
+    const translateY = useRef(new Animated.Value(0)).current
+    const { theme } = useTheme()
+
+    const panResponder = useRef(
+        PanResponder.create({
+            onMoveShouldSetPanResponder: (_, gesture) => Math.abs(gesture.dy) > 10,
+            onPanResponderMove: (_, gesture) => {
+                if (gesture.dy > 0) translateY.setValue(gesture.dy)
+            },
+            onPanResponderRelease: (_, gesture) => {
+                if (gesture.dy > 120) {
+                    Animated.timing(translateY, { toValue: SCREEN_HEIGHT, duration: 200, useNativeDriver: true })
+                        .start(() => {
+                            translateY.setValue(0)
+                            onClose()
+                        })
+                } else {
+                    Animated.spring(translateY, { toValue: 0, useNativeDriver: true }).start()
+                }
+            },
+        })
+    ).current
+
+    if (!pin) return null
+    const photo = pin.pin_photos?.[0]
+
+    return (
+        <Modal visible={!!pin} transparent animationType="fade" onRequestClose={onClose}>
+            <Animated.View
+                style={[styles.viewerContainer, { transform: [{ translateY }] }]}
+                {...panResponder.panHandlers}
+            >
+                <TouchableOpacity style={styles.viewerCloseBtn} onPress={onClose}>
+                    <X size={22} color="#FFFFFF" />
+                </TouchableOpacity>
+
+                {photo && (
+                    <Image source={{ uri: photo.photo_url }} style={styles.viewerImage} resizeMode="contain" />
+                )}
+
+                <View style={styles.viewerCaption}>
+                    <Text style={styles.viewerPlaceName}>{pin.place_name}</Text>
+                    {photo?.caption && <Text style={styles.viewerCaptionText}>{photo.caption}</Text>}
+                </View>
+            </Animated.View>
+        </Modal>
+    )
+}
+
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#0D0D1A' },
-    searchBar: {
-        flexDirection: 'row', alignItems: 'center', gap: 8,
-        marginTop: 60, marginHorizontal: 20, marginBottom: 12,
+    container: { flex: 1 },
+    searchPillWrapper: {
+        marginTop: 56, marginHorizontal: 16, height: 50, borderRadius: 25, overflow: 'hidden',
     },
-    searchInput: {
-        flex: 1, backgroundColor: 'rgba(255,255,255,0.08)',
-        color: 'white', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12, fontSize: 14,
+    searchBlurFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+    searchPillContent: {
+        flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8,
+        paddingHorizontal: 18, borderWidth: 1, borderRadius: 25,
     },
-    searchBtn: {
-        backgroundColor: '#E85D26', borderRadius: 12,
-        paddingHorizontal: 14, paddingVertical: 12,
+    searchInput: { flex: 1, fontFamily: fonts.body, fontSize: 14 },
+
+    chipsScroll: { marginTop: 14, flexGrow: 0 },
+    chipsRow: { paddingHorizontal: 16, gap: 8 },
+    chip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
+    chipText: { fontFamily: fonts.bodyMedium, fontSize: 13 },
+
+    grid: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 100, gap: GRID_GAP },
+    tile: { width: TILE_SIZE, height: TILE_SIZE, borderRadius: 8, overflow: 'hidden' },
+    tileImage: { width: '100%', height: '100%' },
+
+    emptyState: { alignItems: 'center', marginTop: 60, paddingHorizontal: 40 },
+    emptyText: { fontFamily: fonts.body, fontSize: 14, marginBottom: 6 },
+    emptySubtext: { fontFamily: fonts.body, fontSize: 12, textAlign: 'center' },
+
+    // Action modal
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+    actionSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 36, borderWidth: 1 },
+    actionSheetTitle: { fontSize: 17, marginBottom: 14 },
+    actionRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13 },
+    actionRowText: { fontFamily: fonts.bodyMedium, fontSize: 15 },
+
+    // Photo viewer
+    viewerContainer: { flex: 1, backgroundColor: '#000000', justifyContent: 'center' },
+    viewerCloseBtn: {
+        position: 'absolute', top: 50, right: 20, zIndex: 10,
+        width: 36, height: 36, borderRadius: 18,
+        backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center',
     },
-    searchBtnText: { fontSize: 14 },
-    mapContainer: { height: 180, marginHorizontal: 20, borderRadius: 16, overflow: 'hidden' },
-    map: { flex: 1 },
-    exploreMarker: {
-        width: 28, height: 28, borderRadius: 14,
-        backgroundColor: '#E85D26', alignItems: 'center', justifyContent: 'center',
-        borderWidth: 2, borderColor: 'white',
-    },
-    exploreMarkerText: { fontSize: 12 },
-    sectionHeader: {
-        flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-        marginHorizontal: 20, marginTop: 20, marginBottom: 8,
-    },
-    sectionTitle: { color: 'white', fontSize: 14, fontWeight: '600' },
-    grid: { paddingHorizontal: 16 },
-    photoCell: { width: PHOTO_SIZE - 8, height: PHOTO_SIZE - 8, margin: 4 },
-    photo: { width: '100%', height: '100%', borderRadius: 6 },
-    photoPlaceholder: { backgroundColor: 'rgba(255,255,255,0.06)' },
-    emptyState: { alignItems: 'center', marginTop: 40, paddingHorizontal: 40 },
-    emptyText: { color: 'white', fontSize: 14, marginBottom: 6 },
-    emptySubtext: { color: 'rgba(255,255,255,0.4)', fontSize: 12, textAlign: 'center' },
+    viewerImage: { width: SCREEN_WIDTH, height: SCREEN_HEIGHT * 0.7 },
+    viewerCaption: { position: 'absolute', bottom: 50, left: 20, right: 20 },
+    viewerPlaceName: { color: '#FFFFFF', fontFamily: fonts.display, fontSize: 20, marginBottom: 4 },
+    viewerCaptionText: { color: 'rgba(255,255,255,0.7)', fontFamily: fonts.body, fontSize: 14 },
 })

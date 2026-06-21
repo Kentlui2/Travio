@@ -4,6 +4,10 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import Mapbox, { Camera, MapView, PointAnnotation } from '@rnmapbox/maps'
 import { supabase } from '@/lib/supabase'
 import { getUserPins, getProfileStats } from '@/lib/pins'
+import { useTheme } from '@/lib/theme-context'
+import { fonts } from '@/constants/theme'
+import { LogOut } from 'lucide-react-native'
+import ThemeToggle from '@/components/ThemeToggle'
 
 const { width } = Dimensions.get('window')
 
@@ -16,6 +20,7 @@ type Pin = {
 }
 
 export default function ProfileScreen() {
+    const { theme, isDark } = useTheme()
     const router = useRouter()
     const [pins, setPins] = useState<Pin[]>([])
     const [stats, setStats] = useState({ visited: 0, wishlist: 0, total: 0 })
@@ -47,22 +52,26 @@ export default function ProfileScreen() {
     }
 
     return (
-        <View style={styles.container}>
+        <View style={[styles.container, { backgroundColor: theme.background }]}>
             <View style={styles.header}>
                 <View>
-                    <Text style={styles.greeting}>Hey there,</Text>
-                    <Text style={styles.username}>{username}</Text>
+                    <Text style={[styles.greeting, { color: theme.textSecondary }]}>Hey there,</Text>
+                    <Text style={[styles.username, { color: theme.textPrimary, fontFamily: fonts.display }]}>{username}</Text>
                 </View>
-                <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
-                    <Text style={styles.logoutText}>Log out</Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <ThemeToggle />
+                    <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
+                        <LogOut size={18} color={theme.primary} />
+                    </TouchableOpacity>
+                </View>
             </View>
 
-            {/* Map-first profile */}
+
+
             <View style={styles.mapContainer}>
                 <MapView
                     style={styles.map}
-                    styleURL={Mapbox.StyleURL.Dark}
+                    styleURL={isDark ? Mapbox.StyleURL.Dark : Mapbox.StyleURL.Light}
                     scrollEnabled={false}
                     zoomEnabled={false}
                     pitchEnabled={false}
@@ -70,33 +79,24 @@ export default function ProfileScreen() {
                     <Camera zoomLevel={2} centerCoordinate={[121, 13]} />
                     {pins.map((pin) => (
                         <PointAnnotation key={pin.id} id={pin.id} coordinate={[pin.longitude, pin.latitude]}>
-                            <View style={[
-                                styles.miniPin,
-                                pin.is_wishlist ? styles.pinWishlist : styles.pinVisited
-                            ]} />
+                            <View style={[styles.miniPin, { backgroundColor: theme.primary, borderColor: theme.background }]} />
                         </PointAnnotation>
                     ))}
                 </MapView>
             </View>
 
-            {/* Stats row */}
             <View style={styles.statsRow}>
-                <View style={styles.statBox}>
-                    <Text style={styles.statNum}>{stats.visited}</Text>
-                    <Text style={styles.statLabel}>Visited</Text>
+                <View style={[styles.statBox, { backgroundColor: theme.surface }]}>
+                    <Text style={[styles.statNum, { color: theme.primary }]}>{stats.visited}</Text>
+                    <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Visited</Text>
                 </View>
-                <View style={styles.statBox}>
-                    <Text style={styles.statNum}>{stats.wishlist}</Text>
-                    <Text style={styles.statLabel}>Wishlist</Text>
-                </View>
-                <View style={styles.statBox}>
-                    <Text style={styles.statNum}>{stats.total}</Text>
-                    <Text style={styles.statLabel}>Total Pins</Text>
+                <View style={[styles.statBox, { backgroundColor: theme.surface }]}>
+                    <Text style={[styles.statNum, { color: theme.primary }]}>{stats.total}</Text>
+                    <Text style={[styles.statLabel, { color: theme.textSecondary }]}>Total Pins</Text>
                 </View>
             </View>
 
-            {/* Recent pins grid */}
-            <Text style={styles.sectionTitle}>Recent Pins</Text>
+            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Recent Pins</Text>
             <FlatList
                 data={pins}
                 keyExtractor={(item) => item.id}
@@ -107,7 +107,7 @@ export default function ProfileScreen() {
                         {item.pin_photos?.[0] ? (
                             <Image source={{ uri: item.pin_photos[0].photo_url }} style={styles.gridImage} />
                         ) : (
-                            <View style={[styles.gridImage, styles.gridPlaceholder]} />
+                            <View style={[styles.gridImage, { backgroundColor: theme.surface }]} />
                         )}
                     </View>
                 )}
@@ -119,30 +119,23 @@ export default function ProfileScreen() {
 const PIN_SIZE = (width - 48) / 3
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#0D0D1A' },
+    container: { flex: 1 },
     header: {
         flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
         paddingHorizontal: 20, paddingTop: 60, paddingBottom: 16,
     },
-    greeting: { color: 'rgba(255,255,255,0.5)', fontSize: 13 },
-    username: { color: 'white', fontSize: 20, fontWeight: 'bold' },
-    logoutBtn: { paddingHorizontal: 12, paddingVertical: 6 },
-    logoutText: { color: '#F4A574', fontSize: 12 },
+    greeting: { fontFamily: fonts.body, fontSize: 13 },
+    username: { fontSize: 20 },
+    logoutBtn: { padding: 6 },
     mapContainer: { height: 180, marginHorizontal: 20, borderRadius: 16, overflow: 'hidden' },
     map: { flex: 1 },
-    miniPin: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: 'white' },
-    pinVisited: { backgroundColor: '#E85D26' },
-    pinWishlist: { backgroundColor: '#2A9D8F' },
+    miniPin: { width: 10, height: 10, borderRadius: 5, borderWidth: 1 },
     statsRow: { flexDirection: 'row', paddingHorizontal: 20, marginTop: 16, gap: 12 },
-    statBox: {
-        flex: 1, backgroundColor: 'rgba(255,255,255,0.06)',
-        borderRadius: 12, paddingVertical: 14, alignItems: 'center',
-    },
-    statNum: { color: '#F4A574', fontSize: 20, fontWeight: 'bold' },
-    statLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 11, marginTop: 2 },
-    sectionTitle: { color: 'white', fontSize: 14, fontWeight: '600', marginTop: 24, marginHorizontal: 20, marginBottom: 12 },
-    grid: { paddingHorizontal: 20, paddingBottom: 20 },
+    statBox: { flex: 1, borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+    statNum: { fontFamily: fonts.bodySemiBold, fontSize: 20 },
+    statLabel: { fontFamily: fonts.body, fontSize: 11, marginTop: 2 },
+    sectionTitle: { fontFamily: fonts.bodySemiBold, fontSize: 14, marginTop: 24, marginHorizontal: 20, marginBottom: 12 },
+    grid: { paddingHorizontal: 20, paddingBottom: 100 },
     gridItem: { width: PIN_SIZE, height: PIN_SIZE, margin: 4 },
     gridImage: { width: '100%', height: '100%', borderRadius: 8 },
-    gridPlaceholder: { backgroundColor: 'rgba(255,255,255,0.06)' },
 })
