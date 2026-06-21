@@ -37,7 +37,8 @@
       "@rnmapbox/maps",
       "expo-router",
       "expo-sharing",
-      "expo-font"
+      "expo-font",
+      "expo-web-browser"
     ],
     "extra": {
       "router": {},

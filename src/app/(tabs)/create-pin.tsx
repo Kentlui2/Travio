@@ -14,6 +14,8 @@ import {
     Camera as CameraIcon, ImageIcon, MapPin, Star,
     Globe, Lock, X, ChevronLeft, Check
 } from 'lucide-react-native'
+import { useCreatePin } from '@/lib/create-pin-context'
+
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window')
 
@@ -32,7 +34,9 @@ const INITIAL_STATE = {
 export default function CreatePin() {
     const router = useRouter()
     const { theme } = useTheme()
+    const { isOpen, closeCreatePin } = useCreatePin()
     const params = useLocalSearchParams<{ latitude?: string; longitude?: string; placeName?: string }>()
+
 
     const [step, setStep] = useState<Step>('photo')
     const [form, setForm] = useState(INITIAL_STATE)
@@ -68,7 +72,7 @@ export default function CreatePin() {
 
     const handleClose = () => {
         resetForm()
-        router.back()
+        closeCreatePin()
     }
 
     const pickPhoto = async () => {
@@ -143,7 +147,7 @@ export default function CreatePin() {
             })
 
             resetForm()
-            router.replace('/(tabs)')
+            closeCreatePin()
         } catch (err: any) {
             Alert.alert('Error', err.message)
         }
@@ -152,89 +156,91 @@ export default function CreatePin() {
 
     return (
         <Modal
-            visible
-            animationType="slide"
-            presentationStyle="pageSheet"
+            visible={isOpen}
+            transparent
+            animationType="fade"
             onRequestClose={handleClose}
         >
-            <View style={[styles.container, { backgroundColor: theme.background }]}>
-                {/* Header with step indicator */}
-                <View style={styles.header}>
-                    <TouchableOpacity onPress={goBack} style={styles.headerBtn}>
-                        {step === 'photo'
-                            ? <X size={20} color={theme.textPrimary} />
-                            : <ChevronLeft size={20} color={theme.textPrimary} />
-                        }
-                    </TouchableOpacity>
-
-                    <View style={styles.stepDots}>
-                        {STEPS.map((s) => (
-                            <View
-                                key={s}
-                                style={[
-                                    styles.dot,
-                                    { backgroundColor: s === step ? theme.primary : theme.surfaceBorder },
-                                ]}
-                            />
-                        ))}
-                    </View>
-
-                    <View style={styles.headerBtn} />
-                </View>
-
-                <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-                    {step === 'photo' && (
-                        <PhotoStep form={form} theme={theme} onTakePhoto={takePhoto} onPickPhoto={pickPhoto} />
-                    )}
-                    {step === 'location' && (
-                        <LocationStep
-                            form={form}
-                            theme={theme}
-                            locating={locating}
-                            onChangePlaceName={(name) => setForm((prev) => ({ ...prev, placeName: name }))}
-                            onPickDifferent={() => router.push('/(tabs)/pick-location')}
-                        />
-                    )}
-                    {step === 'details' && (
-                        <DetailsStep
-                            form={form}
-                            theme={theme}
-                            onCaptionChange={(caption) => setForm((prev) => ({ ...prev, caption }))}
-                            onRatingChange={(rating) => setForm((prev) => ({ ...prev, rating }))}
-                            onTogglePublic={() => setForm((prev) => ({ ...prev, isPublic: !prev.isPublic }))}
-                        />
-                    )}
-                    {step === 'confirm' && (
-                        <ConfirmStep form={form} theme={theme} />
-                    )}
-                </ScrollView>
-
-                {/* Footer action */}
-                <View style={[styles.footer, { borderTopColor: theme.surfaceBorder }]}>
-                    {step === 'confirm' ? (
-                        <TouchableOpacity
-                            style={[styles.primaryBtn, { backgroundColor: theme.primary }, loading && { opacity: 0.6 }]}
-                            onPress={handleSave}
-                            disabled={loading}
-                        >
-                            {loading
-                                ? <ActivityIndicator color="#FFFFFF" />
-                                : (
-                                    <>
-                                        <Check size={18} color="#FFFFFF" />
-                                        <Text style={styles.primaryBtnText}>Save Pin</Text>
-                                    </>
-                                )
+            <View style={styles.modalBackdrop}>
+                <View style={[styles.modalCard, { backgroundColor: theme.background, borderColor: theme.surfaceBorder }]}>
+                    {/* Header with step indicator */}
+                    <View style={styles.header}>
+                        <TouchableOpacity onPress={goBack} style={styles.headerBtn}>
+                            {step === 'photo'
+                                ? <X size={20} color={theme.textPrimary} />
+                                : <ChevronLeft size={20} color={theme.textPrimary} />
                             }
                         </TouchableOpacity>
-                    ) : (
-                        <TouchableOpacity
-                            style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
-                            onPress={goNext}
-                        >
-                            <Text style={styles.primaryBtnText}>Continue</Text>
-                        </TouchableOpacity>
-                    )}
+
+                        <View style={styles.stepDots}>
+                            {STEPS.map((s) => (
+                                <View
+                                    key={s}
+                                    style={[
+                                        styles.dot,
+                                        { backgroundColor: s === step ? theme.primary : theme.surfaceBorder },
+                                    ]}
+                                />
+                            ))}
+                        </View>
+
+                        <View style={styles.headerBtn} />
+                    </View>
+
+                    <View style={styles.content}>
+                        {step === 'photo' && (
+                            <PhotoStep form={form} theme={theme} onTakePhoto={takePhoto} onPickPhoto={pickPhoto} />
+                        )}
+                        {step === 'location' && (
+                            <LocationStep
+                                form={form}
+                                theme={theme}
+                                locating={locating}
+                                onChangePlaceName={(name: string) => setForm((prev) => ({ ...prev, placeName: name }))}
+                                onPickDifferent={() => router.push('/(tabs)/pick-location')}
+                            />
+                        )}
+                        {step === 'details' && (
+                            <DetailsStep
+                                form={form}
+                                theme={theme}
+                                onCaptionChange={(caption: string) => setForm((prev) => ({ ...prev, caption }))}
+                                onRatingChange={(rating: number) => setForm((prev) => ({ ...prev, rating }))}
+                                onTogglePublic={() => setForm((prev) => ({ ...prev, isPublic: !prev.isPublic }))}
+                            />
+                        )}
+                        {step === 'confirm' && (
+                            <ConfirmStep form={form} theme={theme} />
+                        )}
+                    </View>
+
+                    {/* Footer action */}
+                    <View style={styles.footer}>
+                        {step === 'confirm' ? (
+                            <TouchableOpacity
+                                style={[styles.primaryBtn, { backgroundColor: theme.primary }, loading && { opacity: 0.6 }]}
+                                onPress={handleSave}
+                                disabled={loading}
+                            >
+                                {loading
+                                    ? <ActivityIndicator color="#FFFFFF" />
+                                    : (
+                                        <>
+                                            <Check size={18} color="#FFFFFF" />
+                                            <Text style={styles.primaryBtnText}>Save Pin</Text>
+                                        </>
+                                    )
+                                }
+                            </TouchableOpacity>
+                        ) : (
+                            <TouchableOpacity
+                                style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                                onPress={goNext}
+                            >
+                                <Text style={styles.primaryBtnText}>Continue</Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 </View>
             </View>
         </Modal>
@@ -398,26 +404,40 @@ function ConfirmStep({ form, theme }: any) {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1 },
+    modalBackdrop: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.55)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        padding: 24,
+    },
+    modalCard: {
+        width: '100%',
+        maxWidth: 380,
+        borderRadius: 24,
+        borderWidth: 1,
+        overflow: 'hidden',
+    },
+
     header: {
         flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
         paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8,
     },
-    headerBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+    headerBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
     stepDots: { flexDirection: 'row', gap: 6 },
     dot: { width: 7, height: 7, borderRadius: 4 },
 
-    content: { padding: 20, paddingBottom: 40 },
-    stepTitle: { fontSize: 24, marginBottom: 4 },
-    stepSubtitle: { fontFamily: fonts.body, fontSize: 13, marginBottom: 24 },
+    content: { padding: 20 },
+    stepTitle: { fontSize: 22, marginBottom: 4 },
+    stepSubtitle: { fontFamily: fonts.body, fontSize: 13, marginBottom: 20 },
 
     photoButtons: { flexDirection: 'row', gap: 12 },
     photoBtn: {
-        flex: 1, gap: 10, borderRadius: 16, paddingVertical: 32,
+        flex: 1, gap: 10, borderRadius: 16, paddingVertical: 28,
         alignItems: 'center', justifyContent: 'center', borderWidth: 1,
     },
     photoBtnText: { fontFamily: fonts.body, fontSize: 13 },
-    photoPreview: { width: '100%', height: 280, borderRadius: 16 },
+    photoPreview: { width: '100%', height: 220, borderRadius: 16 },
 
     locatingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
     locatingText: { fontFamily: fonts.body, fontSize: 13 },
@@ -430,25 +450,25 @@ const styles = StyleSheet.create({
 
     captionInput: {
         borderRadius: 14, padding: 16, fontFamily: fonts.body, fontSize: 14,
-        minHeight: 90, marginBottom: 24, textAlignVertical: 'top', borderWidth: 1,
+        minHeight: 80, marginBottom: 20, textAlignVertical: 'top', borderWidth: 1,
     },
     fieldLabel: { fontFamily: fonts.bodyMedium, fontSize: 12, marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 },
-    ratingRow: { flexDirection: 'row', gap: 8, marginBottom: 24 },
+    ratingRow: { flexDirection: 'row', gap: 8, marginBottom: 20 },
     publicToggle: {
         flexDirection: 'row', gap: 10, borderRadius: 14, padding: 16,
         alignItems: 'center', borderWidth: 1,
     },
     publicText: { fontFamily: fonts.body, fontSize: 14 },
 
-    confirmPhoto: { width: '100%', height: 240, borderRadius: 16, marginBottom: 16 },
-    confirmPlace: { fontSize: 22, marginBottom: 8 },
-    confirmCaption: { fontFamily: fonts.displayMedium, fontStyle: 'italic', fontSize: 15, marginTop: 12, lineHeight: 22 },
+    confirmPhoto: { width: '100%', height: 180, borderRadius: 16, marginBottom: 16 },
+    confirmPlace: { fontSize: 20, marginBottom: 8 },
+    confirmCaption: { fontFamily: fonts.displayMedium, fontStyle: 'italic', fontSize: 14, marginTop: 12, lineHeight: 20 },
     confirmVisibility: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 16 },
     confirmVisibilityText: { fontFamily: fonts.body, fontSize: 12 },
 
-    footer: { padding: 20, borderTopWidth: 1 },
+    footer: { padding: 20, paddingTop: 8 },
     primaryBtn: {
-        flexDirection: 'row', gap: 8, borderRadius: 14, paddingVertical: 16,
+        flexDirection: 'row', gap: 8, borderRadius: 14, paddingVertical: 15,
         alignItems: 'center', justifyContent: 'center',
     },
     primaryBtnText: { color: '#FFFFFF', fontFamily: fonts.bodySemiBold, fontSize: 15 },

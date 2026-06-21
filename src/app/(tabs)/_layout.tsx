@@ -4,10 +4,12 @@ import { useTheme } from '@/lib/theme-context'
 import { BlurView } from 'expo-blur'
 import { View, StyleSheet, TouchableOpacity } from 'react-native'
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs'
+import { CreatePinProvider, useCreatePin } from '@/lib/create-pin-context'
+import CreatePinModal from './create-pin'
 
 function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     const { theme, isDark } = useTheme()
-    const router = useRouter()
+    const { openCreatePin } = useCreatePin()
 
     const currentRouteName = state.routes[state.index].name
     const hiddenOnRoutes = ['pick-location', 'create-pin']
@@ -49,7 +51,7 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
 
             <TouchableOpacity
                 style={[styles.fab, { backgroundColor: theme.primary, shadowColor: theme.primary }]}
-                onPress={() => router.push('/(tabs)/create-pin')}
+                onPress={openCreatePin}
                 activeOpacity={0.85}
             >
                 <Plus size={24} color="#FFFFFF" strokeWidth={2.5} />
@@ -60,16 +62,18 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
 
 export default function TabsLayout() {
     return (
-        <Tabs
-            tabBar={(props) => <CustomTabBar {...props} />}
-            screenOptions={{ headerShown: false }}
-        >
-            <Tabs.Screen name="index" options={{ title: 'Map' }} />
-            <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
-            <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
-            <Tabs.Screen name="create-pin" options={{ href: null }} />
-            <Tabs.Screen name="pick-location" options={{ href: null }} />
-        </Tabs>
+        <CreatePinProvider>
+            <Tabs
+                tabBar={(props) => <CustomTabBar {...props} />}
+                screenOptions={{ headerShown: false }}
+            >
+                <Tabs.Screen name="index" options={{ title: 'Map' }} />
+                <Tabs.Screen name="explore" options={{ title: 'Explore' }} />
+                <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+                <Tabs.Screen name="pick-location" options={{ href: null }} />
+            </Tabs>
+            <CreatePinModal />
+        </CreatePinProvider>
     )
 }
 

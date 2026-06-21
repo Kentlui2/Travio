@@ -66,8 +66,6 @@ export default function ProfileScreen() {
                 </View>
             </View>
 
-
-
             <View style={styles.mapContainer}>
                 <MapView
                     style={styles.map}
